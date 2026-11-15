@@ -1,0 +1,35 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Run tests
+        run: cargo test --locked
+      - name: Build portable app
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: osu-map-recovery-windows-x64
+          path: |
+            target/release/osu-map-downloader.exe
+            README.md
+            LICENSE
+            THIRD-PARTY-NOTICES.txt
+            assets/app.ico
+          if-no-files-found: error

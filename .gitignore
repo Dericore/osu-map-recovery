@@ -1,0 +1,11 @@
+/target/
+/review/
+/.impeccable/
+/DESIGN.md
+/SURFACE.md
+/VALIDATION.md
+*.part
+*.pending
+*.osz
+.env
+.env.*
