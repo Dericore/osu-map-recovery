@@ -38,6 +38,7 @@ const IMPORT: i32 = 119;
 const DETAILS: i32 = 120;
 const PARALLEL: i32 = 121;
 const GET_SIZES: i32 = 122;
+const COLLECTIONS: i32 = 123;
 const PARALLEL_LABEL: i32 = 211;
 const HEADING: i32 = 201;
 const SUBTITLE: i32 = 202;
@@ -49,6 +50,7 @@ const COUNTS: i32 = 207;
 const STATUS: i32 = 208;
 const FOOTER: i32 = 209;
 const BAR: i32 = 210;
+const OVERALL: i32 = 212;
 const EVENT_MESSAGE: u32 = WM_APP + 1;
 thread_local! {static APP:RefCell<Option<App>>=const{RefCell::new(None)};}
 
@@ -83,6 +85,7 @@ struct App {
     rx: mpsc::Receiver<Event>,
     tx: mpsc::Sender<Event>,
     bytes: HashMap<u64, String>,
+    progress: crate::progress::QueueProgress,
     close_when_done: bool,
     loaded_profile: String,
 }
@@ -131,6 +134,7 @@ impl App {
             rx,
             tx,
             bytes: HashMap::new(),
+            progress: Default::default(),
             close_when_done: false,
             loaded_profile: String::new(),
         }
@@ -289,6 +293,7 @@ impl App {
         self.add(SELECT, "BUTTON", "Select &missing", WS_TABSTOP);
         self.add(DETAILS, "BUTTON", "Map &details", WS_TABSTOP);
         self.add(GET_SIZES, "BUTTON", "Get si&zes", WS_TABSTOP);
+        self.add(COLLECTIONS, "BUTTON", "Collections (preview)", WS_TABSTOP);
         self.add(OPEN, "BUTTON", "&Open folder", WS_TABSTOP);
         self.add(IMPORT, "BUTTON", "Import in lazer", WS_TABSTOP);
         self.add(
@@ -297,6 +302,7 @@ impl App {
             "Enter your profile, then build a list. No downloads start automatically.",
             0,
         );
+        self.add(OVERALL, "STATIC", "Overall progress: ready to download", 0);
         self.add(BAR, "msctls_progress32", "", PBS_SMOOTH);
         SendMessageW(self.h(BAR), PBM_SETRANGE32, 0, 1000);
         self.add(PAUSE, "BUTTON", "&Pause queue", WS_TABSTOP);
@@ -433,8 +439,9 @@ impl App {
         mv(NOTE, 152., 223., w - 176., 40.);
         mv(REVIEW, 24., 274., 260., 35.);
         mv(FILTER, w - 294., 275., 270., 30.);
+        mv(COLLECTIONS, w - 494., 275., 188., 30.);
         mv(COUNTS, 24., 315., w - 48., 24.);
-        let table_bottom = h - 205.;
+        let table_bottom = h - 246.;
         mv(TABLE, 24., 349., w - 48., (table_bottom - 349.).max(100.));
         mv(SKIP, 24., table_bottom + 12., 115., 32.);
         mv(INCLUDE, 149., table_bottom + 12., 125., 32.);
@@ -443,13 +450,14 @@ impl App {
         mv(GET_SIZES, 534., table_bottom + 12., 105., 32.);
         mv(IMPORT, w - 290., table_bottom + 12., 142., 32.);
         mv(OPEN, w - 138., table_bottom + 12., 114., 32.);
-        mv(STATUS, 24., h - 143., w - 48., 26.);
-        mv(BAR, 24., h - 108., (w - 600.).max(180.), 22.);
-        mv(PAUSE, w - 554., h - 111., 126., 32.);
-        mv(SKIP_CURRENT, w - 418., h - 111., 116., 32.);
-        mv(CANCEL, w - 292., h - 111., 90., 32.);
-        mv(DOWNLOAD, w - 192., h - 111., 168., 32.);
-        mv(FOOTER, 24., h - 56., w - 48., 30.);
+        mv(STATUS, 24., h - 190., w - 48., 26.);
+        mv(OVERALL, 24., h - 160., w - 48., 26.);
+        mv(BAR, 24., h - 130., w - 48., 22.);
+        mv(PAUSE, w - 554., h - 94., 126., 32.);
+        mv(SKIP_CURRENT, w - 418., h - 94., 116., 32.);
+        mv(CANCEL, w - 292., h - 94., 90., 32.);
+        mv(DOWNLOAD, w - 192., h - 94., 168., 32.);
+        mv(FOOTER, 24., h - 43., w - 48., 30.);
         let widths = [125., (w - 48. - 125. - 160. - 145.).max(220.), 160., 145.];
         for (i, width) in widths.iter().enumerate() {
             SendMessageW(
@@ -462,6 +470,26 @@ impl App {
     }
     unsafe fn status(&self, s: &str) {
         set_text(self.h(STATUS), s)
+    }
+    unsafe fn refresh_progress(&self) {
+        let summary = self.progress.summary(
+            self.paused && self.work == Work::Downloading,
+            self.control.cancelled() && self.work == Work::Downloading,
+        );
+        set_text(self.h(OVERALL), &summary.label);
+        SendMessageW(
+            self.h(BAR),
+            PBM_SETSTATE,
+            if summary.error {
+                PBST_ERROR
+            } else if summary.stopped {
+                PBST_PAUSED
+            } else {
+                PBST_NORMAL
+            } as usize,
+            0,
+        );
+        SendMessageW(self.h(BAR), PBM_SETPOS, summary.position, 0);
     }
     fn destination(&self) -> anyhow::Result<Destination> {
         let s = unsafe { text(self.h(PATH)) };
@@ -483,6 +511,8 @@ impl App {
         })
     }
     unsafe fn accept_inventory(&mut self, inv: Inventory) {
+        self.progress = Default::default();
+        self.refresh_progress();
         self.loaded_profile = text(self.h(PROFILE));
         self.states = vec![RowState::Unchecked; inv.sets.len()];
         self.inventory = Some(inv);
@@ -734,7 +764,9 @@ impl App {
             let id = inv.sets[index].id;
             self.skipped.insert(id);
             if self.work == Work::Downloading {
-                self.control.skip(id)
+                self.control.skip(id);
+                self.progress.observe(&Event::Row(id, RowState::Skipped));
+                self.refresh_progress();
             }
         }
         self.states[index] = RowState::Skipped;
@@ -794,6 +826,7 @@ impl App {
             return;
         }
         match id {
+            COLLECTIONS => crate::collection_preview::show(self.hwnd),
             BUILD if self.work == Work::Idle => {
                 let input = text(self.h(PROFILE));
                 if let Err(e) = history::profile_key(&input) {
@@ -966,6 +999,7 @@ impl App {
                     "Ready for your confirmation. No files are downloading."
                 });
                 self.update_controls();
+                self.refresh_progress();
             }
             SKIP_CURRENT => {
                 for id in self.active_ids.clone() {
@@ -982,6 +1016,7 @@ impl App {
                 if self.work != Work::Idle {
                     self.control.cancel();
                     self.status("Cancelling… Completed files will be kept.");
+                    self.refresh_progress();
                 } else {
                     for index in 0..self.states.len() {
                         self.skip_index(index)
@@ -1024,11 +1059,13 @@ impl App {
                     });
                 }
                 self.work = Work::Downloading;
+                self.progress = crate::progress::QueueProgress::start(sets.iter().map(|s| s.id));
                 self.control = Arc::default();
                 self.control.set_parallel(parallel);
                 self.active = None;
                 self.active_ids.clear();
                 self.update_controls();
+                self.refresh_progress();
                 let control = self.control.clone();
                 let emit = self.sink();
                 std::thread::spawn(move || {
@@ -1115,6 +1152,7 @@ impl App {
     }
     unsafe fn process_events(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
+            self.progress.observe(&event);
             match event {
                 Event::Status(s) => {
                     if !self.paused {
@@ -1128,6 +1166,7 @@ impl App {
                     self.status(&format!("List created. Choose a destination, then compare. {warnings} source warnings (saved in the list)."));
                 }
                 Event::Compared(local) => {
+                    self.progress = Default::default();
                     for (&id, &size) in &local.sizes {
                         self.sizes.insert(id, size);
                         self.bytes
@@ -1192,15 +1231,6 @@ impl App {
                     {
                         self.cell(row, 3, &label)
                     }
-                    SendMessageW(
-                        self.h(BAR),
-                        PBM_SETPOS,
-                        total
-                            .filter(|n| *n > 0)
-                            .map(|n| (bytes.saturating_mul(1000) / n).min(1000))
-                            .unwrap_or(0) as usize,
-                        0,
-                    );
                 }
                 Event::Finished {
                     cancelled,
@@ -1234,6 +1264,9 @@ impl App {
                 }
                 Event::Error(s) => {
                     let cancelled = self.control.cancelled();
+                    if self.work == Work::Downloading {
+                        self.progress.error(cancelled);
+                    }
                     self.work = Work::Idle;
                     self.active = None;
                     self.active_ids.clear();
@@ -1283,6 +1316,7 @@ impl App {
                 }
             }
         }
+        self.refresh_progress();
     }
 }
 use anyhow::Context;
@@ -1477,7 +1511,7 @@ pub fn run() -> anyhow::Result<()> {
         UpdateWindow(hwnd);
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if IsDialogMessageW(hwnd, &msg) == 0 {
+            if !crate::collection_preview::translate(&msg) && IsDialogMessageW(hwnd, &msg) == 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

@@ -629,6 +629,20 @@ mod tests {
             .unwrap();
         assert!(peak.load(Ordering::SeqCst) >= 2, "downloads must overlap");
         let events = events.lock().unwrap();
+        let mut overall = crate::progress::QueueProgress::start(1..=3);
+        for event in events.iter() {
+            overall.observe(event);
+            if !matches!(event, Event::Finished { .. }) {
+                assert!(overall.summary(false, false).position < 1000);
+            }
+        }
+        assert_eq!(overall.summary(false, false).position, 1000);
+        assert!(
+            overall
+                .summary(false, false)
+                .label
+                .contains("3/3 downloaded and verified")
+        );
         let verify = events
             .iter()
             .position(|e| matches!(e, Event::Row(_, RowState::Verifying)))

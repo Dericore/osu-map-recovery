@@ -18,6 +18,8 @@ This is recovery from public records: offline or unsubmitted plays, maps without
 - Five parallel downloads by default, configurable without an artificial cap.
 - Finish each download pass before verification; retry failures at the end.
 - Pause, cancel or skip maps before starting and while the queue runs.
+- Overall queue progress with download/verification counts and a clear completion state.
+- Collection design preview with five collection types and a game-mode filter (sample data; no export yet).
 - Portable native Windows app written in Rust, with an embedded application icon.
 
 ## Download
@@ -42,6 +44,8 @@ The app downloads the entire selected queue, then verifies its completed archive
 
 ## Queue controls
 
+The full-width overall progress bar tracks the selected queue across concurrent downloads, with downloaded, verified and skipped counts. Each mapset has equal weight; active downloads contribute their received fraction when the server provides a size. Unknown-size downloads advance when their transfer finishes. Progress stays below 100% until verification and retries finish. A failed map's retry can reduce the percentage because that map needs downloading again. Completion, skipped maps, remaining failures and cancellation are labelled separately; verified files are kept.
+
 - **Pause queue / Resume queue:** works before starting and during downloads or verification. Paused network jobs retain their connection when possible; a connection timeout is deferred for retry.
 - **Skip selected:** excludes highlighted rows before starting, or stops those particular mapsets while the queue runs. Multiple rows can be selected with Ctrl/Shift.
 - **Include selected:** restores excluded rows during review. Existing files remain excluded.
@@ -50,6 +54,12 @@ The app downloads the entire selected queue, then verifies its completed archive
 - **Select missing:** prepares all missing files again after cancelling or skipping.
 
 Changing profile or destination invalidates confirmation: rebuild for a different profile, and compare the new location before downloading. Closing an active window requests cancellation and waits for cleanup.
+
+## Collections preview
+
+Choose **Collections (preview)** to try the proposed collection workflow. Presets include **Frequently played** (at least N plays), **Most played (top N)**, **Recovered this session**, **All played maps** and **Hand-picked**, plus a game-mode filter and per-difficulty checkboxes. Review the selection before choosing **Create (preview)**.
+
+This window uses a bundled snapshot of Mezo-'s public history (433 difficulties), regardless of the profile entered in the main window. **Recovered this session** shows two sample mapsets from that snapshot, not the current download session. Creation only displays a confirmation: it does not export collections, import them into either client, or change any game files.
 
 ## stable and lazer
 
@@ -86,6 +96,8 @@ cargo +stable-x86_64-pc-windows-gnu build --release --locked
 The executable is produced at `target/release/osu-map-downloader.exe`. It depends on Windows system DLLs only. `Cargo.lock` pins dependencies; third-party notices are included.
 
 ## Verification
+
+Release maintainers can run `python scripts/package-release.py --exe <built-exe> --output <release-directory>` with Python 3.11 or newer from a clean, committed checkout. Use an executable built from that exact commit. The script creates a new version directory with a portable ZIP, a source ZIP, the executable, the source commit and SHA-256 checksums. It refuses to overwrite an existing version directory.
 
 Automated tests cover metadata parsing, incomplete mapsets, extensionless lazer files, invalid archives, pause/resume across parallel tasks, cancellation and skip while streaming, uncapped concurrency values, numeric/text/size sorting, staged-file reuse, concurrent requests, verification ordering, and retries deferred to the end. A local HTTP fixture deliberately fails a map before succeeding on retry.
 
