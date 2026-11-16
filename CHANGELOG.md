@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5
+
+- Replace the sample collection preview with a working builder using the loaded profile's per-difficulty metadata and public play counts.
+- Support frequently played, top N, verified recoveries from the current session, all played maps and hand-picked collections, with game-mode filtering.
+- Identify matching local difficulties by full-file MD5 from stable maps, downloaded archives and lazer's file store. Missing maps are explicit and block saving until deselected or downloaded.
+- Save compatible `collection.db` files; merge existing collections by name with a byte-for-byte backup and atomic replacement.
+- Export lazer import ZIPs containing the collection database, import marker and instructions, without editing Realm.
+- Remove bundled personal demo data. Older saved lists remain readable and require a rebuild for collections.
+- Add format, merge/backup, missing-map, cancellation, history deduplication and lazer-package regression tests.
+
 ## 0.2.0
 
 - Overall progress across concurrent downloads, with downloaded, verified and skipped counts.

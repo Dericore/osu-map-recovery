@@ -23,7 +23,24 @@ pub struct Inventory {
     pub map_count: usize,
     pub sets: Vec<Mapset>,
     #[serde(default)]
+    pub difficulties: Vec<PlayedMap>,
+    #[serde(default)]
     pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PlayedMap {
+    pub id: u64,
+    pub set: u64,
+    pub artist: String,
+    pub title: String,
+    pub difficulty: String,
+    pub plays: Option<u64>,
+    pub mode: String,
+    #[serde(skip)]
+    pub hashes: BTreeSet<String>,
+    #[serde(skip)]
+    pub recovered: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +126,11 @@ impl RowState {
 
 #[derive(Clone, Debug)]
 pub enum Event {
+    CollectionsReady {
+        maps: Vec<PlayedMap>,
+        username: String,
+        output: PathBuf,
+    },
     Status(String),
     Inventory(Inventory),
     Compared(LocalMaps),

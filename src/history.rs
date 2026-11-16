@@ -1,6 +1,6 @@
 use crate::{
     control::Control,
-    model::{Emit, Event, Inventory, Mapset},
+    model::{Emit, Event, Inventory, Mapset, PlayedMap},
 };
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -40,7 +40,11 @@ pub fn profile_key(input: &str) -> Result<String> {
 
 pub fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
-        .user_agent("OsuMapDownloader/0.1 (desktop recovery utility)")
+        .user_agent(concat!(
+            "OsuMapRecovery/",
+            env!("CARGO_PKG_VERSION"),
+            " (desktop recovery utility)"
+        ))
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(45))
         .pool_max_idle_per_host(5)
@@ -92,6 +96,7 @@ pub async fn collect(input: &str, control: &Control, emit: &Emit) -> Result<Inve
         .to_owned();
     let mut sets = BTreeMap::<u64, Mapset>::new();
     let mut maps = BTreeSet::<u64>::new();
+    let mut difficulties = BTreeMap::<u64, PlayedMap>::new();
     let mut warnings = vec![];
     let mut paths = vec![(
         format!("users/{id}/beatmapsets/most_played"),
@@ -172,6 +177,7 @@ pub async fn collect(input: &str, control: &Control, emit: &Emit) -> Result<Inve
                     continue;
                 };
                 maps.insert(bid);
+                record_difficulty(&mut difficulties, item, bid, sid, required);
                 let row = sets.entry(sid).or_insert_with(|| Mapset {
                     id: sid,
                     artist: set["artist"].as_str().unwrap_or("").into(),
@@ -201,13 +207,83 @@ pub async fn collect(input: &str, control: &Control, emit: &Emit) -> Result<Inve
         username,
         map_count: maps.len(),
         sets,
+        difficulties: difficulties.into_values().collect(),
         warnings,
     })
+}
+
+fn record_difficulty(
+    maps: &mut BTreeMap<u64, PlayedMap>,
+    item: &Value,
+    id: u64,
+    set: u64,
+    most_played: bool,
+) {
+    let map = maps.entry(id).or_insert_with(|| PlayedMap {
+        id,
+        set,
+        ..Default::default()
+    });
+    let beatmap = &item["beatmap"];
+    for (target, value) in [
+        (&mut map.artist, &item["beatmapset"]["artist"]),
+        (&mut map.title, &item["beatmapset"]["title"]),
+        (&mut map.difficulty, &beatmap["version"]),
+        (&mut map.mode, &beatmap["mode"]),
+    ] {
+        if target.is_empty() {
+            *target = value.as_str().unwrap_or("").into();
+        }
+    }
+    if map.mode.is_empty() {
+        map.mode = beatmap["mode_int"]
+            .as_u64()
+            .and_then(|n| ["osu", "taiko", "fruits", "mania"].get(n as usize))
+            .unwrap_or(&"")
+            .to_string();
+    }
+    if most_played {
+        map.plays = item["count"].as_u64();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn difficulty_counts_are_not_summed_across_score_views() {
+        let mut maps = BTreeMap::new();
+        let played = serde_json::json!({"count": 12, "beatmap": {"id": 1, "version": "Hard", "mode": "mania"}, "beatmapset": {"id": 9, "artist": "Artist", "title": "Title"}});
+        record_difficulty(&mut maps, &played, 1, 9, true);
+        record_difficulty(&mut maps, &played, 1, 9, true);
+        record_difficulty(
+            &mut maps,
+            &serde_json::json!({"count": 99, "beatmap": {"id": 1}}),
+            1,
+            9,
+            false,
+        );
+        assert_eq!(maps[&1].plays, Some(12));
+        assert_eq!(maps[&1].difficulty, "Hard");
+        assert_eq!(maps[&1].mode, "mania");
+        record_difficulty(
+            &mut maps,
+            &serde_json::json!({"beatmap": {"mode_int": 0}}),
+            2,
+            9,
+            false,
+        );
+        assert_eq!(maps[&2].plays, None);
+        assert_eq!(maps[&2].mode, "osu");
+    }
+
+    #[test]
+    fn older_lists_load_without_fabricating_difficulty_counts() {
+        let inv: Inventory =
+            serde_json::from_str(r#"{"user_id":1,"username":"Test","map_count":1,"sets":[]}"#)
+                .unwrap();
+        assert!(inv.difficulties.is_empty());
+    }
     #[test]
     fn profile_validation() {
         assert_eq!(

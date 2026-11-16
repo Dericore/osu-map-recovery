@@ -8,7 +8,7 @@ osu! Map Recovery turns your public osu! play history into a recovery list, comp
 
 [Download the latest portable release](https://github.com/MAElshazly/osu-map-recovery/releases/latest) · [Report a problem](https://github.com/MAElshazly/osu-map-recovery/issues)
 
-This is recovery from public records: offline or unsubmitted plays, maps without a public record, and unavailable mirror files may be missing. It recovers map archives; scores, settings, collections and skins are not restored. It is an independent community tool, unaffiliated with osu!.
+This is recovery from public records: offline or unsubmitted plays, maps without a public record, and unavailable mirror files may be missing. It recovers map archives; scores, settings, original collections and skins are not restored. You can create new collections from the recovered history. It is an independent community tool, unaffiliated with osu!.
 
 ## Features
 
@@ -19,7 +19,7 @@ This is recovery from public records: offline or unsubmitted plays, maps without
 - Finish each download pass before verification; retry failures at the end.
 - Pause, cancel or skip maps before starting and while the queue runs.
 - Overall queue progress with download/verification counts and a clear completion state.
-- Collection design preview with five collection types and a game-mode filter (sample data; no export yet).
+- Create collections from your profile with five collection types, a game-mode filter, stable database merging and lazer import packages.
 - Portable native Windows app written in Rust, with an embedded application icon.
 
 ## Download
@@ -55,11 +55,21 @@ The full-width overall progress bar tracks the selected queue across concurrent 
 
 Changing profile or destination invalidates confirmation: rebuild for a different profile, and compare the new location before downloading. Closing an active window requests cancellation and waits for cleanup.
 
-## Collections preview
+## Collections
 
-Choose **Collections (preview)** to try the proposed collection workflow. Presets include **Frequently played** (at least N plays), **Most played (top N)**, **Recovered this session**, **All played maps** and **Hand-picked**, plus a game-mode filter and per-difficulty checkboxes. Review the selection before choosing **Create (preview)**.
+1. **Build list** for your profile. Lists saved by v0.2.0 or earlier must be rebuilt once to obtain per-difficulty metadata and play counts.
+2. Download your missing maps or choose the folder containing your existing stable/lazer library, then press **Collections**. Preparation runs in the background and can be cancelled from the main window.
+3. Choose **Frequently played** (at least N recorded plays per difficulty), **Most played (top N)**, **Recovered this session**, **All played maps**, or **Hand-picked**. Filter by game mode, edit the name and select individual difficulties. Unknown play counts are shown as unknown and excluded from count-based presets.
+4. The **Local files** column identifies available difficulties. Download missing maps first, untick them, or use **Select available**. A collection cannot be saved while any selected map is unavailable. Hashes are computed from the complete local `.osu` files, including those inside downloaded `.osz` archives and lazer's file store.
+5. Choose **Review collection**, then **Save collection…** for stable or **Export for lazer…**.
 
-This window uses a bundled snapshot of Mezo-'s public history (433 difficulties), regardless of the profile entered in the main window. **Recovered this session** shows two sample mapsets from that snapshot, not the current download session. Creation only displays a confirmation: it does not export collections, import them into either client, or change any game files.
+**stable:** close osu!, then save to its `collection.db` beside `osu!.exe` (not inside Songs), or export to another folder. Selecting an existing database merges the selection into a same-name collection or adds a new one; unrelated collections are preserved. Every update makes a byte-for-byte `collection.db.backup-*.db` backup before an atomic replacement. Malformed files are rejected without replacing them. Keep the backup until you have checked the collection in-game. Import downloaded map archives into stable as usual.
+
+**lazer:** export a ZIP, extract it, then open **Settings → Run setup wizard → Import** in desktop lazer. Select the extracted folder as the previous osu! installation, check **Collections**, uncheck Beatmaps/Scores/Skins, and import. The package contains `collection.db`, `osu!.import.cfg` and instructions. Lazer combines same-name collections through its own importer; the app never edits Realm. The maps must also be imported to appear in song select. Existing export ZIPs are not overwritten.
+
+**Recovered this session** includes played difficulties from mapsets downloaded and verified since loading this profile and destination in the current app session. Changing profile/destination or restarting clears that session history. Collections use the loaded public-history snapshot; this creates new collections and cannot recover your former collection names or memberships.
+
+Format compatibility follows osu!'s [collection.db documentation](https://github.com/ppy/osu/wiki/Legacy-database-file-structure#collectiondb), [lazer collection importer](https://github.com/ppy/osu/blob/master/osu.Game/Database/LegacyCollectionImporter.cs) and [stable-import folder checks](https://github.com/ppy/osu/blob/master/osu.Game/Database/LegacyImportManager.cs). End-to-end in-game display depends on the matching maps being installed.
 
 ## stable and lazer
 
@@ -75,7 +85,7 @@ The collector reads every public most-played page, plus available best, first-pl
 
 Downloads use hinai (`mirror.hinamizawa.ai`) and Mino (`catboy.best`). Files can be missing, restricted or out of date. No account credentials are read or sent. Archives are streamed to disk, checked for matching map/difficulty IDs and ZIP CRC validity, and then renamed into the destination without replacing an existing user file. Archives larger than 2 GiB or expanding beyond 4 GiB are rejected.
 
-The latest generated inventory is saved under `%LOCALAPPDATA%/OsuMapDownloader/inventory.json`. The application executable is portable; its small cached inventory follows the Windows user account. No registry values, file associations, game configuration or game databases are modified.
+The latest generated inventory is saved under `%LOCALAPPDATA%/OsuMapDownloader/inventory.json`. The application executable is portable; its small cached inventory follows the Windows user account. No registry values, file associations or game configuration are modified. Only an explicitly selected collection database is updated when you confirm a collection save; lazer's database is never edited directly.
 
 ## Build from source
 
@@ -99,7 +109,7 @@ The executable is produced at `target/release/osu-map-downloader.exe`. It depend
 
 Release maintainers can run `python scripts/package-release.py --exe <built-exe> --output <release-directory>` with Python 3.11 or newer from a clean, committed checkout. Use an executable built from that exact commit. The script creates a new version directory with a portable ZIP, a source ZIP, the executable, the source commit and SHA-256 checksums. It refuses to overwrite an existing version directory.
 
-Automated tests cover metadata parsing, incomplete mapsets, extensionless lazer files, invalid archives, pause/resume across parallel tasks, cancellation and skip while streaming, uncapped concurrency values, numeric/text/size sorting, staged-file reuse, concurrent requests, verification ordering, and retries deferred to the end. A local HTTP fixture deliberately fails a map before succeeding on retry.
+Automated tests cover metadata parsing, incomplete mapsets, extensionless lazer files, invalid archives, pause/resume across parallel tasks, cancellation and skip while streaming, uncapped concurrency values, numeric/text/size sorting, staged-file reuse, concurrent requests, verification ordering, and retries deferred to the end. Collection tests cover history deduplication, filters, full-file hashes, database encoding, merging and backups, unavailable maps, cancellation and lazer export packages. A local HTTP fixture deliberately fails a map before succeeding on retry.
 
 The real Windows UI is also checked separately using a small map inventory before release. Tests do not install maps into your game.
 

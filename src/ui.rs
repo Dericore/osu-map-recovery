@@ -61,6 +61,7 @@ enum Work {
     Scanning,
     Downloading,
     Sizing,
+    PreparingCollections,
 }
 struct App {
     hwnd: HWND,
@@ -88,6 +89,7 @@ struct App {
     progress: crate::progress::QueueProgress,
     close_when_done: bool,
     loaded_profile: String,
+    recovered: HashSet<u64>,
 }
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -137,6 +139,7 @@ impl App {
             progress: Default::default(),
             close_when_done: false,
             loaded_profile: String::new(),
+            recovered: HashSet::new(),
         }
     }
     fn h(&self, id: i32) -> HWND {
@@ -293,7 +296,7 @@ impl App {
         self.add(SELECT, "BUTTON", "Select &missing", WS_TABSTOP);
         self.add(DETAILS, "BUTTON", "Map &details", WS_TABSTOP);
         self.add(GET_SIZES, "BUTTON", "Get si&zes", WS_TABSTOP);
-        self.add(COLLECTIONS, "BUTTON", "Collections (preview)", WS_TABSTOP);
+        self.add(COLLECTIONS, "BUTTON", "Collections", WS_TABSTOP);
         self.add(OPEN, "BUTTON", "&Open folder", WS_TABSTOP);
         self.add(IMPORT, "BUTTON", "Import in lazer", WS_TABSTOP);
         self.add(
@@ -511,6 +514,7 @@ impl App {
         })
     }
     unsafe fn accept_inventory(&mut self, inv: Inventory) {
+        self.recovered.clear();
         self.progress = Default::default();
         self.refresh_progress();
         self.loaded_profile = text(self.h(PROFILE));
@@ -637,6 +641,10 @@ impl App {
         let idle = self.work == Work::Idle;
         let have = self.inventory.is_some();
         let running = self.work == Work::Downloading;
+        EnableWindow(
+            self.h(COLLECTIONS),
+            (idle && have && text(self.h(PROFILE)) == self.loaded_profile) as i32,
+        );
         for id in [PROFILE, BUILD, FOLDER, STABLE, LAZER, PATH, BROWSE] {
             EnableWindow(self.h(id), idle as i32);
         }
@@ -809,6 +817,7 @@ impl App {
                 self.rebuild()
             }
             if id == PATH && self.work == Work::Idle {
+                self.recovered.clear();
                 self.compared = false;
                 for state in &mut self.states {
                     if *state != RowState::Skipped {
@@ -826,7 +835,48 @@ impl App {
             return;
         }
         match id {
-            COLLECTIONS => crate::collection_preview::show(self.hwnd),
+            COLLECTIONS if self.work == Work::Idle => {
+                if text(self.h(PROFILE)) != self.loaded_profile {
+                    self.error("Build the list for the changed profile first.");
+                    return;
+                }
+                let Some(inventory) = self.inventory.clone() else {
+                    return;
+                };
+                let destination = match self.destination() {
+                    Ok(d) => d,
+                    Err(e) => {
+                        self.error(&e.to_string());
+                        return;
+                    }
+                };
+                self.work = Work::PreparingCollections;
+                self.control = Arc::default();
+                self.status(
+                    "Preparing collections: identifying downloaded and installed difficulties…",
+                );
+                self.update_controls();
+                let control = self.control.clone();
+                let emit = self.sink();
+                let recovered = self.recovered.clone();
+                std::thread::spawn(move || {
+                    let username = inventory.username.clone();
+                    match crate::collections::prepare(
+                        inventory,
+                        &destination,
+                        &recovered,
+                        &control,
+                        &emit,
+                    ) {
+                        Ok(maps) => emit(Event::CollectionsReady {
+                            maps,
+                            username,
+                            output: destination.output,
+                        }),
+                        Err(e) => emit(Event::Error(e.to_string())),
+                    }
+                });
+            }
             BUILD if self.work == Work::Idle => {
                 let input = text(self.h(PROFILE));
                 if let Err(e) = history::profile_key(&input) {
@@ -1154,6 +1204,22 @@ impl App {
         while let Ok(event) = self.rx.try_recv() {
             self.progress.observe(&event);
             match event {
+                Event::CollectionsReady {
+                    maps,
+                    username,
+                    output,
+                } => {
+                    self.work = Work::Idle;
+                    self.update_controls();
+                    if self.close_when_done {
+                        DestroyWindow(self.hwnd);
+                        return;
+                    }
+                    if !self.control.cancelled() {
+                        self.status("Collections use the loaded profile and local map files.");
+                        crate::collection_ui::show(self.hwnd, maps, username, output);
+                    }
+                }
                 Event::Status(s) => {
                     if !self.paused {
                         self.status(&s)
@@ -1190,6 +1256,9 @@ impl App {
                     self.status(if self.local.warnings.is_empty(){"Ready for your confirmation. No files are downloading."}else{"Comparison finished with unreadable files. These maps remain eligible to download."});
                 }
                 Event::Row(id, state) => {
+                    if state == RowState::Downloaded {
+                        self.recovered.insert(id);
+                    }
                     if matches!(state, RowState::Downloading | RowState::Verifying) {
                         self.active_ids.insert(id);
                     } else {
@@ -1511,7 +1580,7 @@ pub fn run() -> anyhow::Result<()> {
         UpdateWindow(hwnd);
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if !crate::collection_preview::translate(&msg) && IsDialogMessageW(hwnd, &msg) == 0 {
+            if !crate::collection_ui::translate(&msg) && IsDialogMessageW(hwnd, &msg) == 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

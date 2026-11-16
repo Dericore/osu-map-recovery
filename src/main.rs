@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod collection_preview;
+mod collection_ui;
+mod collections;
 mod control;
 mod download;
 mod history;
