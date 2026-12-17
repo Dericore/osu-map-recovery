@@ -12,11 +12,11 @@ use std::{
 };
 
 const MIRRORS: [&str; 5] = [
-    "https://hinamizawa.ai",
-    "https://catboy.best",
-    "https://osu.direct",
-    "https://nerinyan.moe",
-    "https://nekoha.moe",
+    "https://mirror.hinamizawa.ai/api/v1/hinai/d/",
+    "https://catboy.best/d/",
+    "https://osu.direct/api/d/",
+    "https://nerinyan.moe/d/",
+    "https://nekoha.moe/api4/download/",
 ];
 
 #[derive(Debug)]
