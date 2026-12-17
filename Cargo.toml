@@ -1,10 +1,10 @@
 [package]
 name = "osu-map-downloader"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 description = "Recover your osu! beatmap library after a reset or data loss, using public play history."
 license = "MIT"
-repository = "https://github.com/MAElshazly/osu-map-recovery"
+repository = "https://github.com/Dericore/osu-map-recovery"
 
 [dependencies]
 anyhow = "1"

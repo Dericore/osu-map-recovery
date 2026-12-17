@@ -6,7 +6,7 @@
 
 osu! Map Recovery turns your public osu! play history into a recovery list, compares it with the maps you still have, and downloads the missing mapsets. Choose a folder, your stable Songs folder, or lazer staging, review the list, then press Download.
 
-[Download the latest portable release](https://github.com/MAElshazly/osu-map-recovery/releases/latest) · [Report a problem](https://github.com/MAElshazly/osu-map-recovery/issues)
+[Download the latest portable release](https://github.com/Dericore/osu-map-recovery/releases/latest) · [Report a problem](https://github.com/Dericore/osu-map-recovery/issues)
 
 This is recovery from public records: offline or unsubmitted plays, maps without a public record, and unavailable mirror files may be missing. It recovers map archives; scores, settings, original collections and skins are not restored. You can create new collections from the recovered history. It is an independent community tool, unaffiliated with osu!.
 
@@ -24,7 +24,7 @@ This is recovery from public records: offline or unsubmitted plays, maps without
 
 ## Download
 
-Open [Releases](https://github.com/MAElshazly/osu-map-recovery/releases/latest), download `osu-map-downloader-portable.zip`, extract it, and run `osu-map-downloader.exe`.
+Open [Releases](https://github.com/Dericore/osu-map-recovery/releases/latest), download `osu-map-downloader-portable.zip`, extract it, and run `osu-map-downloader.exe`.
 
 A portable Windows x64 application written in Rust with native Windows controls. No installer, Python, browser runtime, osu! API key, login or administrator access is required.
 
@@ -83,7 +83,7 @@ lazer downloads are staged under `<lazer data folder>/Map Downloader`. This is a
 
 The collector reads every public most-played page, plus available best, first-place, pinned and recent score views for both legacy settings across all four modes. Public history cannot prove every offline or unsubmitted play. One download is one complete mapset, so it may contain additional difficulties you never played.
 
-Downloads use hinai (`mirror.hinamizawa.ai`) and Mino (`catboy.best`). Files can be missing, restricted or out of date. No account credentials are read or sent. Archives are streamed to disk, checked for matching map/difficulty IDs and ZIP CRC validity, and then renamed into the destination without replacing an existing user file. Archives larger than 2 GiB or expanding beyond 4 GiB are rejected.
+Downloads cascade across 5 mirrors (`mirror.hinamizawa.ai`, `catboy.best`, `osu.direct`, `nerinyan.moe`, and `nekoha.moe`) with automatic HTTP multipart `.osz` unwrapping. Files can be missing, restricted or out of date. No account credentials are read or sent. Archives are streamed to disk, checked for matching map/difficulty IDs and ZIP CRC validity, and then renamed into the destination without replacing an existing user file. Archives larger than 2 GiB or expanding beyond 4 GiB are rejected.
 
 The latest generated inventory is saved under `%LOCALAPPDATA%/OsuMapDownloader/inventory.json`. The application executable is portable; its small cached inventory follows the Windows user account. No registry values, file associations or game configuration are modified. Only an explicitly selected collection database is updated when you confirm a collection save; lazer's database is never edited directly.
 

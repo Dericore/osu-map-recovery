@@ -11,9 +11,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MIRRORS: [&str; 2] = [
-    "https://mirror.hinamizawa.ai/api/v1/hinai/d/",
-    "https://catboy.best/d/",
+const MIRRORS: [&str; 5] = [
+    "https://hinamizawa.ai",
+    "https://catboy.best",
+    "https://osu.direct",
+    "https://nerinyan.moe",
+    "https://nekoha.moe",
 ];
 
 #[derive(Debug)]
@@ -88,7 +91,33 @@ async fn transfer(
         bail!("Download ended early.")
     }
     file.sync_all()?;
+    drop(file);
+    unwrap_multipart_osz(path)?;
     emit(Event::Progress { id, bytes, total });
+    Ok(())
+}
+
+fn unwrap_multipart_osz(path: &Path) -> Result<()> {
+    let bytes = fs::read(path)?;
+    let pk = [0x50u8, 0x4b, 0x03, 0x04];
+    let Some(start) = bytes.windows(4).position(|w| w == pk) else {
+        return Ok(());
+    };
+    if start == 0 {
+        return Ok(());
+    }
+    let mut end = bytes.len();
+    if let Some(cr) = bytes.iter().position(|&b| b == 0x0d) {
+        if cr > 0 {
+            let boundary = &bytes[..cr];
+            if let Some(tail) = bytes.windows(boundary.len()).rposition(|w| w == boundary) {
+                if tail > start + 2 {
+                    end = tail - 2;
+                }
+            }
+        }
+    }
+    fs::write(path, &bytes[start..end])?;
     Ok(())
 }
 
@@ -199,7 +228,7 @@ async fn run_with_mirrors(
         .collect();
     let mut downloaded = 0usize;
     let mut failures = std::collections::BTreeMap::<u64, String>::new();
-    for round in 0..3 {
+    for round in 0..mirrors.len().max(5) {
         if jobs.is_empty() || control.cancelled() {
             break;
         }
@@ -377,9 +406,54 @@ async fn run_with_mirrors(
 }
 
 pub async fn fetch_sizes(sets: Vec<Mapset>, control: &Control, emit: &Emit) -> Result<()> {
-    fetch_sizes_at(sets, control, emit, MIRRORS[0]).await
+    let mirrors: Vec<String> = MIRRORS.iter().map(|s| s.to_string()).collect();
+    fetch_sizes_mirrors(sets, control, emit, &mirrors).await
 }
 
+async fn fetch_sizes_mirrors(
+    sets: Vec<Mapset>,
+    control: &Control,
+    emit: &Emit,
+    mirrors: &[String],
+) -> Result<()> {
+    use futures_util::{StreamExt, stream};
+    let client = history::client()?;
+    let requests = stream::iter(sets)
+        .map(|set| {
+            let client = &client;
+            async move {
+                control.check(set.id)?;
+                for mirror in mirrors {
+                    if let Ok(response) = control
+                        .interruptible(set.id, client.head(format!("{mirror}{}", set.id)).send())
+                        .await?
+                    {
+                        if response.status().is_success() {
+                            if let Some(size) = response
+                                .headers()
+                                .get(reqwest::header::CONTENT_LENGTH)
+                                .and_then(|value| value.to_str().ok())
+                                .and_then(|value| value.parse::<u64>().ok())
+                                .filter(|size| *size > 0)
+                            {
+                                emit(Event::Size(set.id, size));
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ok::<_, anyhow::Error>(())
+            }
+        })
+        .buffer_unordered(control.parallel());
+    tokio::pin!(requests);
+    while requests.next().await.is_some() {
+        control.check(0)?;
+    }
+    Ok(())
+}
+
+#[allow(dead_code)]
 async fn fetch_sizes_at(
     sets: Vec<Mapset>,
     control: &Control,
