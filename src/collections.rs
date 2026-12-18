@@ -567,6 +567,7 @@ mod tests {
         };
         let emit: Emit = std::sync::Arc::new(|_| {});
         let destination = Destination {
+            session: None,
             kind: Target::Lazer,
             root: dir.path().into(),
             output: dir.path().into(),

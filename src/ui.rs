@@ -39,7 +39,9 @@ const DETAILS: i32 = 120;
 const PARALLEL: i32 = 121;
 const GET_SIZES: i32 = 122;
 const COLLECTIONS: i32 = 123;
+const SESSION: i32 = 124;
 const PARALLEL_LABEL: i32 = 211;
+const SESSION_LABEL: i32 = 213;
 const HEADING: i32 = 201;
 const SUBTITLE: i32 = 202;
 const PROFILE_LABEL: i32 = 203;
@@ -224,6 +226,20 @@ impl App {
             "EDIT",
             "5",
             WS_TABSTOP | ES_NUMBER as u32 | ES_AUTOHSCROLL as u32,
+        );
+        self.add(SESSION_LABEL, "STATIC", "osu! session", 0);
+        let saved_session = fs::read_to_string(cache_dir().join("session.txt")).unwrap_or_default();
+        self.add(
+            SESSION,
+            "EDIT",
+            saved_session.trim(),
+            WS_TABSTOP | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
+        );
+        SendMessageW(
+            self.h(SESSION),
+            EM_SETCUEBANNER,
+            0,
+            wide("Optional: osu_session cookie for 404 maps").as_ptr() as isize,
         );
         SendMessageW(self.h(FOLDER), BM_SETCHECK, BST_CHECKED as usize, 0);
         self.add(
@@ -439,7 +455,9 @@ impl App {
         mv(PATH, 152., 184., w - 472., 32.);
         mv(BROWSE, w - 308., 184., 110., 32.);
         mv(COMPARE, w - 186., 184., 162., 32.);
-        mv(NOTE, 152., 223., w - 176., 40.);
+        mv(NOTE, 152., 223., w - 516., 40.);
+        mv(SESSION_LABEL, w - 352., 228., 150., 24.);
+        mv(SESSION, w - 190., 223., 166., 30.);
         mv(REVIEW, 24., 274., 260., 35.);
         mv(FILTER, w - 294., 275., 270., 30.);
         mv(COLLECTIONS, w - 494., 275., 188., 30.);
@@ -500,7 +518,14 @@ impl App {
         if !root.is_absolute() {
             anyhow::bail!("Choose an absolute folder path, such as D:\\Games\\osu downloads.")
         }
-        Ok(Destination::new(self.kind, root))
+        let mut dest = Destination::new(self.kind, root);
+        let sess = unsafe { text(self.h(SESSION)) }.trim().to_owned();
+        if !sess.is_empty() {
+            let _ = fs::create_dir_all(cache_dir());
+            let _ = fs::write(cache_dir().join("session.txt"), &sess);
+            dest.session = Some(sess);
+        }
+        Ok(dest)
     }
     fn sink(&self) -> Emit {
         let tx = self.tx.clone();

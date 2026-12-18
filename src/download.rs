@@ -45,8 +45,18 @@ async fn transfer(
     id: u64,
     control: &Control,
     emit: &Emit,
+    session: Option<&str>,
 ) -> Result<()> {
-    let mut response = tokio::time::timeout(Duration::from_secs(20), control.interruptible(id, client.get(url).send())).await.map_err(|_| anyhow::anyhow!("Mirror request timed out."))???;
+    let mut req = client.get(url);
+    if let Some(cookie) = session {
+        req = req
+            .header("Cookie", format!("osu_session={cookie}"))
+            .header("Referer", format!("https://osu.ppy.sh/beatmapsets/{id}"));
+    }
+    let mut response = tokio::time::timeout(Duration::from_secs(20), control.interruptible(id, req.send())).await.map_err(|_| anyhow::anyhow!("Mirror request timed out."))???;
+    if session.is_some() && response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|ct| ct.contains("text/html")) {
+        bail!("osu_session cookie expired or invalid.")
+    }
     if !response.status().is_success() {
         let retry = response
             .headers()
@@ -140,6 +150,7 @@ async fn download_job(
     control: &Control,
     emit: &Emit,
     mirrors: &[String],
+    session: Option<&str>,
 ) -> TransferResult {
     let result: Result<PathBuf> = async {
         control.gate(job.set.id).await?;
@@ -161,13 +172,19 @@ async fn download_job(
         }
         emit(Event::Row(job.set.id, RowState::Downloading));
         let part = Partial(staging.join(format!("{}.part", job.set.id)));
+        let url = if session.is_some() {
+            format!("https://osu.ppy.sh/beatmapsets/{}/download", job.set.id)
+        } else {
+            format!("{}{}", mirrors[job.mirror], job.set.id)
+        };
         transfer(
             client,
-            &format!("{}{}", mirrors[job.mirror], job.set.id),
+            &url,
             &part.0,
             job.set.id,
             control,
             emit,
+            session,
         )
         .await?;
         control.gate(job.set.id).await?;
@@ -218,6 +235,7 @@ async fn run_with_mirrors(
         .create(true)
         .append(true)
         .open(staging.join("downloads.jsonl"))?;
+    let sets_backup = sets.clone();
     let mut jobs: Vec<_> = sets
         .into_iter()
         .map(|set| RetryJob {
@@ -249,7 +267,7 @@ async fn run_with_mirrors(
         loop {
             while !queued.is_empty() && running.len() < control.parallel() && !control.cancelled() {
                 let job = queued.pop_front().unwrap();
-                running.push(download_job(&client, job, &staging, control, emit, mirrors));
+                running.push(download_job(&client, job, &staging, control, emit, mirrors, None));
             }
             if running.is_empty() {
                 break;
@@ -371,6 +389,45 @@ async fn run_with_mirrors(
             emit(Event::Row(job.set.id, state));
         }
         jobs = retries;
+    }
+    if let Some(ref cookie) = destination.session {
+        let official_sets: Vec<Mapset> = sets_backup
+            .iter()
+            .filter(|s| failures.contains_key(&s.id) && control.check(s.id).is_ok())
+            .cloned()
+            .collect();
+        let total_off = official_sets.len();
+        for (idx, set) in official_sets.into_iter().enumerate() {
+            if control.cancelled() { break; }
+            if control.gate(set.id).await.is_err() { continue; }
+            emit(Event::Status(format!("Official osu! fallback ({}/{total_off}): {} - {} (paced)", idx + 1, set.artist, set.title)));
+            let job = RetryJob { set: set.clone(), wait_until: Instant::now(), mirror: 0 };
+            let tr = download_job(&client, job, &staging, control, emit, mirrors, Some(cookie)).await;
+            if let Ok(path) = tr.result {
+                emit(Event::Row(set.id, RowState::Verifying));
+                if library::verify_download(&path, &set, control).is_ok() {
+                    let mut target = destination.output.join(format!("{}.osz", set.id));
+                    let mut suffix = 1;
+                    while target.exists() {
+                        target = destination.output.join(format!("{}-recovered-{suffix}.osz", set.id));
+                        suffix += 1;
+                    }
+                    if fs::rename(&path, &target).is_ok() {
+                        downloaded += 1;
+                        failures.remove(&set.id);
+                        emit(Event::Row(set.id, RowState::Downloaded));
+                        let record = serde_json::json!({"mapset_id":set.id,"result":"Downloaded (official)","round":6,"error":null,"official_url":format!("https://osu.ppy.sh/beatmapsets/{}",set.id)});
+                        let _ = writeln!(log, "{record}");
+                        let _ = log.flush();
+                    }
+                } else {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+            if idx + 1 < total_off && !control.cancelled() {
+                let _ = control.delay(0, Duration::from_secs(6)).await;
+            }
+        }
     }
     for (&id, error) in &failures {
         if control.check(id).is_err() {
@@ -559,7 +616,7 @@ mod tests {
         let emit: Emit = Arc::new(|_| {});
         let client = history::client().unwrap();
         let task =
-            tokio::spawn(async move { transfer(&client, &url, &target, 1, &d, &emit).await });
+            tokio::spawn(async move { transfer(&client, &url, &target, 1, &d, &emit, None).await });
         tokio::time::sleep(Duration::from_millis(100)).await;
         c.pause(true);
         tokio::time::sleep(Duration::from_millis(30)).await;
@@ -589,7 +646,7 @@ mod tests {
         let client = history::client().unwrap();
         let emit: Emit = Arc::new(|_| {});
         let task =
-            tokio::spawn(async move { transfer(&client, &url, &target, 1, &d, &emit).await });
+            tokio::spawn(async move { transfer(&client, &url, &target, 1, &d, &emit, None).await });
         tokio::time::sleep(Duration::from_millis(100)).await;
         c.skip(1);
         let error = tokio::time::timeout(Duration::from_secs(1), task)

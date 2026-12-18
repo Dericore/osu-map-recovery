@@ -56,6 +56,7 @@ pub struct Destination {
     pub root: PathBuf,
     pub output: PathBuf,
     pub scan: Vec<PathBuf>,
+    pub session: Option<String>,
 }
 
 impl Destination {
@@ -65,6 +66,7 @@ impl Destination {
                 kind,
                 output: root.clone(),
                 scan: vec![root.clone()],
+                session: None,
                 root,
             },
             // Lazer owns its files database. Download to an isolated staging folder.
@@ -72,6 +74,7 @@ impl Destination {
                 kind,
                 output: root.join("Map Downloader"),
                 scan: vec![root.join("files"), root.join("Map Downloader")],
+                session: None,
                 root,
             },
         }
