@@ -46,7 +46,7 @@ async fn transfer(
     control: &Control,
     emit: &Emit,
 ) -> Result<()> {
-    let mut response = control.interruptible(id, client.get(url).send()).await??;
+    let mut response = tokio::time::timeout(Duration::from_secs(20), control.interruptible(id, client.get(url).send())).await.map_err(|_| anyhow::anyhow!("Mirror request timed out."))???;
     if !response.status().is_success() {
         let retry = response
             .headers()
@@ -75,7 +75,7 @@ async fn transfer(
     let mut bytes = 0u64;
     let mut last = Instant::now();
     emit(Event::Progress { id, bytes, total });
-    while let Some(chunk) = control.interruptible(id, response.chunk()).await?? {
+    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(15), control.interruptible(id, response.chunk())).await.map_err(|_| anyhow::anyhow!("Download stalled."))??? {
         control.check(id)?;
         bytes += chunk.len() as u64;
         if bytes > 2 * 1024 * 1024 * 1024 {
@@ -281,18 +281,8 @@ async fn run_with_mirrors(
                             job.set.id,
                             RowState::Failed(format!("{message} — deferred until the end")),
                         ));
-                        let remote = error.downcast_ref::<RemoteStatus>();
-                        let limited = remote.is_some_and(|r| r.code == 429);
-                        let delay = if limited {
-                            remote.unwrap().retry_after.max(1)
-                        } else {
-                            2
-                        };
-                        let mirror = if limited {
-                            job.mirror
-                        } else {
-                            (job.mirror + 1) % mirrors.len()
-                        };
+                        let delay = 1;
+                        let mirror = (job.mirror + 1) % mirrors.len();
                         retries.push(RetryJob {
                             set: job.set,
                             wait_until: Instant::now() + Duration::from_secs(delay),

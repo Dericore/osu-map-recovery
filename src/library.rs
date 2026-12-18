@@ -60,12 +60,22 @@ pub fn archive_maps(
     control: &Control,
     job: u64,
 ) -> Result<Vec<(u64, u64)>> {
+    archive_maps_with_legacy(path, full_verify, control, job).map(|(maps, _)| maps)
+}
+
+fn archive_maps_with_legacy(
+    path: &Path,
+    full_verify: bool,
+    control: &Control,
+    job: u64,
+) -> Result<(Vec<(u64, u64)>, usize)> {
     let mut archive = zip::ZipArchive::new(BufReader::new(File::open(path)?))?;
     if archive.len() > 50_000 {
         bail!("Archive has too many entries.")
     }
     let mut expanded = 0u64;
     let mut maps = vec![];
+    let mut legacy_osu = 0usize;
     let mut buffer = [0u8; 65536];
     for i in 0..archive.len() {
         control.checkpoint(job)?;
@@ -95,17 +105,22 @@ pub fn archive_maps(
         if osu {
             if let Some(ids) = metadata(&header) {
                 maps.push(ids)
+            } else if String::from_utf8_lossy(&header).trim_start_matches('\u{feff}').trim_start().starts_with("osu file format") {
+                legacy_osu += 1;
             }
         }
     }
-    if maps.is_empty() {
+    if maps.is_empty() && legacy_osu == 0 {
         bail!("Archive has no identifiable osu! beatmaps.")
     }
-    Ok(maps)
+    Ok((maps, legacy_osu))
 }
 
 pub fn verify_download(path: &Path, set: &Mapset, control: &Control) -> Result<()> {
-    let found = archive_maps(path, true, control, set.id)?;
+    let (found, legacy_osu) = archive_maps_with_legacy(path, true, control, set.id)?;
+    if found.is_empty() && legacy_osu > 0 {
+        return Ok(());
+    }
     let ids: BTreeSet<_> = found
         .iter()
         .filter(|(sid, _)| *sid == set.id)
