@@ -40,6 +40,7 @@ const PARALLEL: i32 = 121;
 const GET_SIZES: i32 = 122;
 const COLLECTIONS: i32 = 123;
 const SESSION: i32 = 124;
+const SKIP_ALL: i32 = 125;
 const PARALLEL_LABEL: i32 = 211;
 const SESSION_LABEL: i32 = 213;
 const HEADING: i32 = 201;
@@ -220,14 +221,14 @@ impl App {
         );
         self.add(STABLE, "BUTTON", "osu!&stable", BS_AUTORADIOBUTTON as u32);
         self.add(LAZER, "BUTTON", "osu!&lazer", BS_AUTORADIOBUTTON as u32);
-        self.add(PARALLEL_LABEL, "STATIC", "Parallel downloads", 0);
+        self.add(PARALLEL_LABEL, "STATIC", "Parallel downloads", 2);
         self.add(
             PARALLEL,
             "EDIT",
             "5",
             WS_TABSTOP | ES_NUMBER as u32 | ES_AUTOHSCROLL as u32,
         );
-        self.add(SESSION_LABEL, "STATIC", "osu! session", 0);
+        self.add(SESSION_LABEL, "STATIC", "osu! session", 2);
         let saved_session = fs::read_to_string(cache_dir().join("session.txt")).unwrap_or_default();
         self.add(
             SESSION,
@@ -310,6 +311,7 @@ impl App {
         self.add(SKIP, "BUTTON", "S&kip selected", WS_TABSTOP);
         self.add(INCLUDE, "BUTTON", "&Include selected", WS_TABSTOP);
         self.add(SELECT, "BUTTON", "Select &missing", WS_TABSTOP);
+        self.add(SKIP_ALL, "BUTTON", "Skip a&ll", WS_TABSTOP);
         self.add(DETAILS, "BUTTON", "Map &details", WS_TABSTOP);
         self.add(GET_SIZES, "BUTTON", "Get si&zes", WS_TABSTOP);
         self.add(COLLECTIONS, "BUTTON", "Collections", WS_TABSTOP);
@@ -450,13 +452,13 @@ impl App {
         mv(FOLDER, 152., 145., 155., 30.);
         mv(STABLE, 319., 145., 130., 30.);
         mv(LAZER, 459., 145., 130., 30.);
-        mv(PARALLEL_LABEL, w - 352., 150., 150., 24.);
+        mv(PARALLEL_LABEL, w - 334., 150., 136., 24.);
         mv(PARALLEL, w - 190., 145., 166., 30.);
         mv(PATH, 152., 184., w - 472., 32.);
         mv(BROWSE, w - 308., 184., 110., 32.);
         mv(COMPARE, w - 186., 184., 162., 32.);
-        mv(NOTE, 152., 223., w - 516., 40.);
-        mv(SESSION_LABEL, w - 352., 228., 150., 24.);
+        mv(NOTE, 152., 223., w - 456., 40.);
+        mv(SESSION_LABEL, w - 294., 228., 96., 24.);
         mv(SESSION, w - 190., 223., 166., 30.);
         mv(REVIEW, 24., 274., 260., 35.);
         mv(FILTER, w - 294., 275., 270., 30.);
@@ -464,11 +466,12 @@ impl App {
         mv(COUNTS, 24., 315., w - 48., 24.);
         let table_bottom = h - 246.;
         mv(TABLE, 24., 349., w - 48., (table_bottom - 349.).max(100.));
-        mv(SKIP, 24., table_bottom + 12., 115., 32.);
-        mv(INCLUDE, 149., table_bottom + 12., 125., 32.);
-        mv(SELECT, 284., table_bottom + 12., 125., 32.);
-        mv(DETAILS, 419., table_bottom + 12., 105., 32.);
-        mv(GET_SIZES, 534., table_bottom + 12., 105., 32.);
+        mv(SKIP, 24., table_bottom + 12., 108., 32.);
+        mv(INCLUDE, 140., table_bottom + 12., 118., 32.);
+        mv(SELECT, 266., table_bottom + 12., 118., 32.);
+        mv(SKIP_ALL, 392., table_bottom + 12., 88., 32.);
+        mv(DETAILS, 488., table_bottom + 12., 98., 32.);
+        mv(GET_SIZES, 594., table_bottom + 12., 94., 32.);
         mv(IMPORT, w - 290., table_bottom + 12., 142., 32.);
         mv(OPEN, w - 138., table_bottom + 12., 114., 32.);
         mv(STATUS, 24., h - 190., w - 48., 26.);
@@ -1052,6 +1055,14 @@ impl App {
                 for index in self.selected() {
                     self.include_index(index)
                 }
+            }
+            SKIP_ALL if self.work == Work::Idle && self.compared => {
+                for index in 0..self.states.len() {
+                    if !matches!(self.states[index], RowState::Present | RowState::Downloaded) {
+                        self.skip_index(index)
+                    }
+                }
+                self.status("All missing mapsets skipped. Filter and click Include selected to pick specific maps.");
             }
             SELECT if self.work == Work::Idle && self.compared => {
                 for index in 0..self.states.len() {

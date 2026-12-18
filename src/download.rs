@@ -235,17 +235,33 @@ async fn run_with_mirrors(
         .create(true)
         .append(true)
         .open(staging.join("downloads.jsonl"))?;
+    let mut known_404 = std::collections::BTreeSet::<u64>::new();
+    if destination.session.is_some() {
+        if let Ok(prev) = fs::read_to_string(staging.join("downloads.jsonl")) {
+            for line in prev.lines() {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+                    if v.get("result").and_then(|r| r.as_str()) == Some("failed")
+                        && v.get("error").and_then(|e| e.as_str()) == Some("Mirror returned HTTP 404")
+                    {
+                        if let Some(id) = v.get("mapset_id").and_then(|i| i.as_u64()) {
+                            known_404.insert(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let sets_backup = sets.clone();
-    let mut jobs: Vec<_> = sets
-        .into_iter()
-        .map(|set| RetryJob {
-            set,
-            wait_until: Instant::now(),
-            mirror: 0,
-        })
-        .collect();
     let mut downloaded = 0usize;
     let mut failures = std::collections::BTreeMap::<u64, String>::new();
+    let mut jobs = Vec::new();
+    for set in sets {
+        if known_404.contains(&set.id) {
+            failures.insert(set.id, "Mirror returned HTTP 404".to_owned());
+        } else {
+            jobs.push(RetryJob { set, wait_until: Instant::now(), mirror: 0 });
+        }
+    }
     for round in 0..mirrors.len().max(5) {
         if jobs.is_empty() || control.cancelled() {
             break;
@@ -403,25 +419,36 @@ async fn run_with_mirrors(
             emit(Event::Status(format!("Official osu! fallback ({}/{total_off}): {} - {} (paced)", idx + 1, set.artist, set.title)));
             let job = RetryJob { set: set.clone(), wait_until: Instant::now(), mirror: 0 };
             let tr = download_job(&client, job, &staging, control, emit, mirrors, Some(cookie)).await;
-            if let Ok(path) = tr.result {
-                emit(Event::Row(set.id, RowState::Verifying));
-                if library::verify_download(&path, &set, control).is_ok() {
-                    let mut target = destination.output.join(format!("{}.osz", set.id));
-                    let mut suffix = 1;
-                    while target.exists() {
-                        target = destination.output.join(format!("{}-recovered-{suffix}.osz", set.id));
-                        suffix += 1;
+            match tr.result {
+                Ok(path) => {
+                    emit(Event::Row(set.id, RowState::Verifying));
+                    if library::verify_download(&path, &set, control).is_ok() {
+                        let mut target = destination.output.join(format!("{}.osz", set.id));
+                        let mut suffix = 1;
+                        while target.exists() {
+                            target = destination.output.join(format!("{}-recovered-{suffix}.osz", set.id));
+                            suffix += 1;
+                        }
+                        if fs::rename(&path, &target).is_ok() {
+                            downloaded += 1;
+                            failures.remove(&set.id);
+                            emit(Event::Row(set.id, RowState::Downloaded));
+                            let record = serde_json::json!({"mapset_id":set.id,"result":"Downloaded (official)","round":6,"error":null,"official_url":format!("https://osu.ppy.sh/beatmapsets/{}",set.id)});
+                            let _ = writeln!(log, "{record}");
+                            let _ = log.flush();
+                        }
+                    } else {
+                        let _ = fs::remove_file(&path);
+                        failures.insert(set.id, "Official archive failed verification.".to_owned());
                     }
-                    if fs::rename(&path, &target).is_ok() {
-                        downloaded += 1;
-                        failures.remove(&set.id);
-                        emit(Event::Row(set.id, RowState::Downloaded));
-                        let record = serde_json::json!({"mapset_id":set.id,"result":"Downloaded (official)","round":6,"error":null,"official_url":format!("https://osu.ppy.sh/beatmapsets/{}",set.id)});
-                        let _ = writeln!(log, "{record}");
-                        let _ = log.flush();
+                }
+                Err(err) => {
+                    let msg = err.to_string();
+                    failures.insert(set.id, msg.clone());
+                    if msg.contains("expired or invalid") || msg.contains("HTTP 401") || msg.contains("HTTP 403") {
+                        emit(Event::Status("Official osu! fallback stopped: osu_session cookie expired or invalid.".to_owned()));
+                        break;
                     }
-                } else {
-                    let _ = fs::remove_file(&path);
                 }
             }
             if idx + 1 < total_off && !control.cancelled() {
