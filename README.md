@@ -16,6 +16,8 @@ This is recovery from public records: offline or unsubmitted plays, maps without
 - Compare against existing archives and installed maps to download missing difficulties.
 - Sort by mapset ID, artist/title, or archive size; filter the recovery list.
 - Five parallel downloads by default, configurable without an artificial cap.
+- 5-mirror failover cascade with automatic multipart unwrapping, stall timeouts, and legacy pre-2013 `.osu` verification.
+- Optional `osu_session` cookie fallback (with instant skip for previously logged 404 mapsets) to recover unmirrored official beatmaps.
 - Finish each download pass before verification; retry failures at the end.
 - Pause, cancel or skip maps before starting and while the queue runs.
 - Overall queue progress with download/verification counts and a clear completion state.
@@ -38,7 +40,8 @@ The portable executable includes its own pink download icon for Explorer, the ti
 4. Choose **Compare library**. Already-present maps are excluded; partially present mapsets stay eligible if a played difficulty is missing.
 5. Review the list. Click **Mapset ID**, **Artist / title**, or **Size** to sort ascending; click again for descending. The selected sort order also orders the download queue. **Get sizes** queries the mirror without downloading archives; unsupported or unavailable sizes stay unknown and sort last.
 6. Set **Parallel downloads**. The default is **5**, with no application-imposed upper cap. Only as many tasks as remaining maps are created. You can change it during a run: increasing starts additional tasks; decreasing lets current tasks finish before starting fewer.
-7. Press **Download** explicitly to start.
+7. *(Optional)* Paste your `osu_session` cookie into **osu! session** to recover unmirrored `404` beatmaps directly from official servers. In your browser on `osu.ppy.sh`, press **F12** → **Application** (or **Storage**) → **Cookies** → `https://ppy.sh`, and copy the raw `osu_session` value (without `osu_session=` or `;`). The token is saved locally so you only paste it once, and previously logged `404` mapsets skip the 5 mirrors on future runs.
+8. Press **Download** explicitly to start.
 
 The app downloads the entire selected queue, then verifies its completed archives. Failed transfers or verification failures are deferred until the end, with up to two retry passes using the available mirrors. Each retry pass also finishes its downloads before verification. Errors and official map links are recorded in `<destination>/.osu-map-downloader/downloads.jsonl`.
 
@@ -52,6 +55,7 @@ The full-width overall progress bar tracks the selected queue across concurrent 
 - **Skip active:** skips all transfers or verification tasks currently active. Use **Skip selected** for just one map.
 - **Cancel:** clears the proposed queue during review, or stops the active operation. Verified `.osz` files stay in place. Completely transferred files waiting for verification remain in the app's staging subfolder and are reused next run; unfinished active partial files are removed.
 - **Select missing:** prepares all missing files again after cancelling or skipping.
+- **Skip all:** marks all missing rows as skipped so you can filter and re-include specific maps.
 
 Changing profile or destination invalidates confirmation: rebuild for a different profile, and compare the new location before downloading. Closing an active window requests cancellation and waits for cleanup.
 
@@ -83,7 +87,7 @@ lazer downloads are staged under `<lazer data folder>/Map Downloader`. This is a
 
 The collector reads every public most-played page, plus available best, first-place, pinned and recent score views for both legacy settings across all four modes. Public history cannot prove every offline or unsubmitted play. One download is one complete mapset, so it may contain additional difficulties you never played.
 
-Downloads cascade across 5 mirrors (`mirror.hinamizawa.ai`, `catboy.best`, `osu.direct`, `nerinyan.moe`, and `nekoha.moe`) with automatic HTTP multipart `.osz` unwrapping, per-chunk stall timeouts, instant mirror rotation on rate limits, and legacy pre-2013 `.osu` verification support, and optional `osu_session` cookie fallback (with instant skip for previously logged 404 mapsets) for unmirrored official beatmaps. Files can be missing, restricted or out of date. No account credentials are read or sent. Archives are streamed to disk, checked for matching map/difficulty IDs and ZIP CRC validity, and then renamed into the destination without replacing an existing user file. Archives larger than 2 GiB or expanding beyond 4 GiB are rejected.
+Downloads cascade across 5 mirrors (`mirror.hinamizawa.ai`, `catboy.best`, `osu.direct`, `nerinyan.moe`, and `nekoha.moe`) with automatic HTTP multipart `.osz` unwrapping, per-chunk stall timeouts, instant mirror rotation on rate limits, and legacy pre-2013 `.osu` verification support, and optional `osu_session` cookie fallback (with instant skip for previously logged 404 mapsets) for unmirrored official beatmaps. Files can be missing, restricted or out of date. No account passwords are read or sent; if you optionally provide an `osu_session` cookie, it is saved locally in `C:UsersdericAppDataLocal/OsuMapDownloader/session.txt` and sent only to `osu.ppy.sh` for unmirrored fallback downloads. Archives are streamed to disk, checked for matching map/difficulty IDs and ZIP CRC validity, and then renamed into the destination without replacing an existing user file. Archives larger than 2 GiB or expanding beyond 4 GiB are rejected.
 
 The latest generated inventory is saved under `%LOCALAPPDATA%/OsuMapDownloader/inventory.json`. The application executable is portable; its small cached inventory follows the Windows user account. No registry values, file associations or game configuration are modified. Only an explicitly selected collection database is updated when you confirm a collection save; lazer's database is never edited directly.
 
